@@ -421,6 +421,9 @@ final class KeyboardViewController: UIInputViewController {
             button.setTitleColor(.label, for: .normal)
             button.isHidden = true
             button.addTarget(self, action: #selector(suggestionTapped(_:)), for: .touchUpInside)
+            let hold = UILongPressGestureRecognizer(target: self, action: #selector(suggestionLongPressed(_:)))
+            hold.minimumPressDuration = 0.45
+            button.addGestureRecognizer(hold)
             suggestionStack.addArrangedSubview(button)
             suggestionButtons.append(button)
         }
@@ -983,7 +986,8 @@ final class KeyboardViewController: UIInputViewController {
                     self.knownGoodWords.insert(cacheKey)
                     return
                 }
-                guard self.cachedContext.hasSuffix(expectedEnd) else { return }
+                guard self.cachedContext.hasSuffix(expectedEnd),
+                      !KeyboardSettings.isSuggestionSuppressed(fix) else { return }
                 self.autocorrectCache[cacheKey] = fix
                 for _ in 0..<deleteCount { self.textDocumentProxy.deleteBackward() }
                 self.textDocumentProxy.insertText(fix + suffix)
@@ -1008,7 +1012,8 @@ final class KeyboardViewController: UIInputViewController {
         guard !protectedWords.contains(lower) else { return false }
         let contextWords = documentWords(excludingCurrent: true)
         let cacheKey = autocorrectCacheKey(lower: lower, contextWords: contextWords)
-        guard let fix = autocorrectCache[cacheKey], fix.lowercased() != lower else { return false }
+        guard let fix = autocorrectCache[cacheKey], fix.lowercased() != lower,
+              !KeyboardSettings.isSuggestionSuppressed(fix) else { return false }
         for _ in 0..<word.count { textDocumentProxy.deleteBackward() }
         textDocumentProxy.insertText(fix)
         deleteLastContext(word.count)
@@ -1694,6 +1699,7 @@ final class KeyboardViewController: UIInputViewController {
         guard currentWord().lowercased() == lower else { return }
         guard autocorrectCacheKey(lower: lower, contextWords: documentWords()) == cacheKey else { return }
         guard !protectedWords.contains(lower) else { return }
+        guard !KeyboardSettings.isSuggestionSuppressed(fix) else { return }
         let action = Suggestion.complete(matchCase(fix, like: word))
         let typed = Suggestion.complete(word)
         var current = suggestions
@@ -1721,6 +1727,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refreshSuggestionsBar() {
+        let visible = suggestions.filter { !KeyboardSettings.isSuggestionSuppressed($0.display) }
+        if visible.count != suggestions.count { suggestions = visible }
         for (index, button) in suggestionButtons.enumerated() {
             if index < suggestions.count {
                 let title = suggestions[index].display
@@ -1731,6 +1739,23 @@ final class KeyboardViewController: UIInputViewController {
                 if button.title(for: .normal) != nil { button.setTitle(nil, for: .normal) }
             }
         }
+    }
+
+    @objc private func suggestionLongPressed(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began,
+              let button = recognizer.view as? UIButton,
+              let index = suggestionButtons.firstIndex(of: button),
+              index < suggestions.count else { return }
+        playHaptic()
+        let text = suggestions[index].display.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        KeyboardSettings.forgetSuggestion(text)
+        protectedWords.remove(text.lowercased())
+        knownGoodWords.removeAll()
+        invalidateRetroHistory()
+        suggestions.remove(at: index)
+        refreshSuggestionsBar()
+        UIAccessibility.post(notification: .announcement, argument: "Forgot suggestion \(text)")
     }
 
     @objc private func suggestionTapped(_ sender: UIButton) {

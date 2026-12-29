@@ -29,6 +29,7 @@ struct ContentView: View {
     @State private var history: [String] = []
     @State private var newWord = ""
     @State private var customWords: [String] = []
+    @State private var forgottenSuggestions: [String] = []
 
     var body: some View {
         NavigationStack {
@@ -44,6 +45,7 @@ struct ContentView: View {
             .onAppear {
                 reloadHistory()
                 reloadCustomWords()
+                reloadForgottenSuggestions()
                 if asrLanguage != "auto" && asrLanguage != "yue" { asrLanguage = "auto" }
             }
             .onChange(of: saveHistoryEnabled) { _, enabled in
@@ -163,10 +165,28 @@ struct ContentView: View {
                     }
                 }
             }
+            if !forgottenSuggestions.isEmpty {
+                Text("Forgotten suggestions")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                ForEach(forgottenSuggestions, id: \.self) { word in
+                    HStack {
+                        Text(word)
+                        Spacer()
+                        Button {
+                            KeyboardSettings.restoreSuppressedSuggestion(word)
+                            reloadForgottenSuggestions()
+                        } label: {
+                            Image(systemName: "arrow.uturn.backward.circle")
+                        }
+                        .accessibilityLabel("Restore \(word)")
+                    }
+                }
+            }
         } header: {
             Text("Dictionary")
         } footer: {
-            Text("Custom words are suggested as you type and never autocorrected. You can also tap the typed word in the keyboard bar to save it.")
+            Text("Custom words are suggested as you type and never autocorrected. You can also tap the typed word in the keyboard bar to save it. Press and hold a suggestion in the keyboard to forget it.")
         }
     }
 
@@ -235,6 +255,10 @@ struct ContentView: View {
 
     private func reloadCustomWords() {
         customWords = Array(KeyboardSettings.protectedWords).sorted()
+    }
+
+    private func reloadForgottenSuggestions() {
+        forgottenSuggestions = KeyboardSettings.suppressedSuggestions.sorted()
     }
 
     private func reloadHistory() {

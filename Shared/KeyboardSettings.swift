@@ -24,6 +24,7 @@ enum KeyboardSettings {
     static let saveHistoryKey = "saveHistoryEnabled"
     static let historyKey = "savedHistory"
     static let protectedWordsKey = "protectedWords"
+    static let suppressedSuggestionsKey = "suppressedSuggestions"
     static let asrLanguageKey = "asrLanguage"
     static let pinyinModeKey = "pinyinMode"
     static let readbackEnabledKey = "pinyinReadbackEnabled"
@@ -69,6 +70,49 @@ enum KeyboardSettings {
         var words = store.stringArray(forKey: protectedWordsKey) ?? []
         words.removeAll { $0 == lower }
         store.set(words, forKey: protectedWordsKey)
+    }
+
+    static var suppressedSuggestions: Set<String> {
+        Set(store.stringArray(forKey: suppressedSuggestionsKey) ?? [])
+    }
+
+    static func isSuggestionSuppressed(_ text: String) -> Bool {
+        let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return !lower.isEmpty && suppressedSuggestions.contains(lower)
+    }
+
+    /// Long-press a suggestion in the keyboard to forget it: drop it from the custom
+    /// dictionary and saved prediction history, and hide it from future suggestions.
+    static func forgetSuggestion(_ text: String) {
+        let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lower.isEmpty else { return }
+        removeProtectedWord(lower)
+        var items = store.stringArray(forKey: historyKey) ?? []
+        items.removeAll { entry in
+            if let arrow = entry.range(of: " → ") {
+                let suggestion = String(entry[arrow.upperBound...])
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+                return suggestion == lower
+            }
+            return entry.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == lower
+        }
+        if items.isEmpty {
+            store.removeObject(forKey: historyKey)
+        } else {
+            store.set(items, forKey: historyKey)
+        }
+        var suppressed = store.stringArray(forKey: suppressedSuggestionsKey) ?? []
+        if !suppressed.contains(lower) { suppressed.append(lower) }
+        if suppressed.count > 500 { suppressed = Array(suppressed.suffix(500)) }
+        store.set(suppressed, forKey: suppressedSuggestionsKey)
+    }
+
+    static func restoreSuppressedSuggestion(_ text: String) {
+        let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var suppressed = store.stringArray(forKey: suppressedSuggestionsKey) ?? []
+        suppressed.removeAll { $0 == lower }
+        store.set(suppressed, forKey: suppressedSuggestionsKey)
     }
 
     static var asrLanguage: String {
