@@ -2041,18 +2041,25 @@ final class KeyboardViewController: UIInputViewController {
             }
         }
         // The spacebar sits directly under B/N with an 8pt gap. Give that gap to the
-        // spacebar, but do not overlap the visible ZXCV row: its keys keep their full
-        // tap area so typing z/x/c/v/b/n/m does not land on space.
+        // XCVBNM row instead of the spacebar: a tap that lands slightly low on z/x/c/v/b/n/m
+        // must still type the letter and must never be stolen by the wide spacebar underneath.
         if let space = spaceButton, !space.expandedHitRect.isNull, space.window != nil,
            let lastRow = rows.last, let previousRow = rows.dropLast().last {
             let previousBottom = previousRow.map { $0.frame.maxY }.max() ?? space.expandedHitRect.minY
             let currentTop = lastRow.map { $0.frame.minY }.min() ?? space.expandedHitRect.maxY
             if previousBottom < currentTop {
+                for item in previousRow {
+                    let rect = item.button.expandedHitRect
+                    guard !rect.isNull else { continue }
+                    item.button.expandedHitRect = CGRect(x: rect.minX, y: rect.minY,
+                                                         width: rect.width,
+                                                         height: max(0, currentTop - rect.minY))
+                }
                 let bottom = space.expandedHitRect.maxY
                 space.expandedHitRect = CGRect(x: space.expandedHitRect.minX,
-                                               y: previousBottom,
+                                               y: currentTop,
                                                width: space.expandedHitRect.width,
-                                               height: max(0, bottom - previousBottom))
+                                               height: max(0, bottom - currentTop))
             }
         }
     }
